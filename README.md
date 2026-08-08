@@ -117,6 +117,36 @@ $profileUrl = $user->getSsoProfileUrl();
 
 You can also explicitly configure `profile_url` in `config/sso.php` or set `SSO_PROFILE_URL` in your `.env` file to override the default profile URL structure.
 
+### SSO User Details & Attribute Syncing
+
+The package automatically captures all raw OpenID Connect (OIDC) claims returned by Zitadel / Socialite on every login and stores them as JSON in the `sso_accounts.claims` column.
+
+#### Accessing Claims via HasSsoAccounts Trait
+```php
+// Retrieve all raw claims returned during the last login
+$claims = $user->getSsoClaims();
+
+// Retrieve a specific claim (e.g. given_name, family_name, locale, or Zitadel metadata)
+$department = $user->getSsoClaim('urn:zitadel:iam:user:metadata.department');
+
+// Get the user's avatar URL
+$avatar = $user->getSsoAvatar();
+```
+
+#### Automatic Attribute Syncing
+By default, the package automatically syncs SSO claims directly to matching columns on your local `User` model on login (`first_name`, `last_name`, `name`, `avatar_url`). You can configure this in `config/sso.php`:
+
+```php
+'sync_attributes_on_login' => env('SSO_SYNC_ATTRIBUTES', true),
+
+'attribute_map' => [
+    'first_name' => 'given_name',
+    'last_name'  => 'family_name',
+    'name'       => 'name',
+    'avatar_url' => 'avatar',
+],
+```
+
 ## Testing
 
 The package uses Pest for testing. You can run the tests with:

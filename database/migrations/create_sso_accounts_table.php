@@ -16,6 +16,7 @@ return new class extends Migration
             $table->text('token')->nullable();
             $table->text('refresh_token')->nullable();
             $table->timestamp('expires_at')->nullable();
+            $table->json('claims')->nullable();
             $table->timestamps();
 
             $table->unique(['provider', 'provider_id']);

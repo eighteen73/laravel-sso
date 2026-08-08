@@ -45,4 +45,24 @@ trait HasSsoAccounts
 
         return null;
     }
+
+    public function getSsoClaims(?string $provider = null): array
+    {
+        $account = $this->ssoAccounts()
+            ->when($provider !== null, fn ($query) => $query->where('provider', $provider))
+            ->latest('id')
+            ->first();
+
+        return $account?->claims ?? [];
+    }
+
+    public function getSsoClaim(string $key, mixed $default = null, ?string $provider = null): mixed
+    {
+        return data_get($this->getSsoClaims($provider), $key, $default);
+    }
+
+    public function getSsoAvatar(?string $provider = null): ?string
+    {
+        return $this->getSsoClaim('picture', null, $provider);
+    }
 }

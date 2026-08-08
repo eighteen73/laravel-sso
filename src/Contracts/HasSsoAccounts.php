@@ -15,4 +15,10 @@ interface HasSsoAccounts
     public function canUsePasswordLogin(): bool;
 
     public function getSsoProfileUrl(?string $provider = null): ?string;
+
+    public function getSsoClaims(?string $provider = null): array;
+
+    public function getSsoClaim(string $key, mixed $default = null, ?string $provider = null): mixed;
+
+    public function getSsoAvatar(?string $provider = null): ?string;
 }

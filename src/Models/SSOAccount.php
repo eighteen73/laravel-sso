@@ -17,10 +17,12 @@ class SSOAccount extends Model
         'token',
         'refresh_token',
         'expires_at',
+        'claims',
     ];
 
     protected $casts = [
         'expires_at' => 'datetime',
+        'claims' => 'array',
     ];
 
     public function user(): BelongsTo

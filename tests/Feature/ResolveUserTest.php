@@ -96,3 +96,35 @@ it('throws exception when auto create is explicitly false and user does not exis
     expect(fn () => $resolver->resolve('zitadel', $ssoUser))
         ->toThrow(UserNotFoundException::class, 'User not found and auto-creation is disabled.');
 });
+
+it('stores raw claims on sso_account and syncs mapped attributes to user model', function () {
+    $existingUser = TestUser::create([
+        'name' => 'Original Name',
+        'email' => 'sync@example.com',
+        'password' => 'secret',
+    ]);
+
+    $ssoUser = new ProviderUser;
+    $ssoUser->map([
+        'id' => 'claims-123',
+        'email' => 'sync@example.com',
+        'name' => 'Updated SSO Name',
+        'avatar' => 'https://example.com/avatar.jpg',
+    ]);
+    $ssoUser->user = [
+        'sub' => 'claims-123',
+        'given_name' => 'Ada',
+        'family_name' => 'Lovelace',
+        'picture' => 'https://example.com/avatar.jpg',
+        'urn:zitadel:iam:user:metadata' => ['department' => 'Engineering'],
+    ];
+
+    $resolver = new ResolveUser;
+    $user = $resolver->resolve('zitadel', $ssoUser);
+
+    expect($user->name)->toBe('Updated SSO Name')
+        ->and($user->getSsoClaims())->toHaveKey('given_name', 'Ada')
+        ->and($user->getSsoClaim('given_name'))->toBe('Ada')
+        ->and($user->getSsoAvatar())->toBe('https://example.com/avatar.jpg')
+        ->and($user->getSsoClaim('urn:zitadel:iam:user:metadata'))->toBe(['department' => 'Engineering']);
+});
