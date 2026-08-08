@@ -13,4 +13,6 @@ interface HasSsoAccounts
     public function requiresSsoLogin(): bool;
 
     public function canUsePasswordLogin(): bool;
+
+    public function getSsoProfileUrl(?string $provider = null): ?string;
 }

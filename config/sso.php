@@ -38,6 +38,18 @@ return [
 
     /*
      |--------------------------------------------------------------------------
+     | Profile URL
+     |--------------------------------------------------------------------------
+     |
+     | The URL where users can manage their SSO account profile. If set to null,
+     | the package will automatically build a default profile URL based on the
+     | active Socialite provider (e.g. Zitadel console profile management).
+     |
+     */
+    'profile_url' => env('SSO_PROFILE_URL'),
+
+    /*
+     |--------------------------------------------------------------------------
      | Login Parameters
      |--------------------------------------------------------------------------
      |

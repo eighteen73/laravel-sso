@@ -28,4 +28,21 @@ trait HasSsoAccounts
     {
         return true;
     }
+
+    public function getSsoProfileUrl(?string $provider = null): ?string
+    {
+        if ($customUrl = config('sso.profile_url')) {
+            return $customUrl;
+        }
+
+        $provider = $provider ?? config('sso.provider', 'zitadel');
+
+        if ($provider === 'zitadel') {
+            $baseUrl = config('sso.config.base_url') ?? config('services.zitadel.base_url');
+
+            return $baseUrl ? rtrim($baseUrl, '/').'/ui/console/users/me' : null;
+        }
+
+        return null;
+    }
 }

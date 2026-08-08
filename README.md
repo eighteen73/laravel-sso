@@ -106,6 +106,17 @@ class User extends Authenticatable implements HasSsoAccountsContract
 
 The default policy methods are permissive: `requiresSsoLogin()` returns `false`, and `canUsePasswordLogin()` returns `true`. Override them in your application when roles, tenants, or other local rules require stricter behavior.
 
+### User Profile Management URL
+
+The trait also provides a `getSsoProfileUrl(?string $provider = null)` method to generate a link to the user's external SSO account profile page (e.g. Zitadel console profile management at `{ZITADEL_BASE_URL}/ui/console/users/me`):
+
+```php
+// Returns https://your-zitadel-domain.com/ui/console/users/me (or sso.profile_url if configured)
+$profileUrl = $user->getSsoProfileUrl();
+```
+
+You can also explicitly configure `profile_url` in `config/sso.php` or set `SSO_PROFILE_URL` in your `.env` file to override the default profile URL structure.
+
 ## Testing
 
 The package uses Pest for testing. You can run the tests with:
