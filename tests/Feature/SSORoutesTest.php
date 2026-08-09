@@ -141,6 +141,44 @@ it('accepts zitadel callbacks with mfa when mfa enforcement is enabled', functio
     $this->assertAuthenticatedAs($user);
 });
 
+it('remembers users when configured', function () {
+    config()->set('sso.remember', true);
+
+    $user = TestUser::create([
+        'name' => 'Remembered User',
+        'email' => 'remembered@example.com',
+        'password' => 'secret',
+    ]);
+
+    $ssoUser = new ProviderUser;
+    $ssoUser->map([
+        'id' => 'remembered-user-id',
+        'email' => 'remembered@example.com',
+        'name' => 'Remembered User',
+    ]);
+
+    $provider = Mockery::mock();
+    $provider->shouldReceive('user')->once()->andReturn($ssoUser);
+
+    Socialite::shouldReceive('driver')->with('zitadel')->once()->andReturn($provider);
+
+    app()->bind(ResolveUserContract::class, fn () => new class($user) implements ResolveUserContract
+    {
+        public function __construct(private TestUser $user) {}
+
+        public function resolve(string $provider, User $ssoUser): Authenticatable
+        {
+            return $this->user;
+        }
+    });
+
+    $response = $this->get('/sso/callback');
+
+    $response->assertRedirect('/');
+    $response->assertCookie(auth()->guard()->getRecallerName());
+    $this->assertAuthenticatedAs($user);
+});
+
 it('logs out the user and redirects to the provider logout url if id token is present', function () {
     config()->set('services.zitadel.base_url', 'https://auth.example.com');
     config()->set('services.zitadel.post_logout_redirect_uri', 'https://myapp.com');

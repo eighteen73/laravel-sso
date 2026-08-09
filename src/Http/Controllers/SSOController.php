@@ -67,7 +67,7 @@ class SSOController extends Controller
             return redirect('/login')->withErrors(['sso' => 'An unexpected error occurred during login.']);
         }
 
-        Auth::login($user);
+        Auth::login($user, config('sso.remember', false));
 
         return redirect()->intended(config('sso.redirect_path', '/'));
     }

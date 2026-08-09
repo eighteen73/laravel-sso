@@ -58,6 +58,19 @@ return [
 
     /*
      |--------------------------------------------------------------------------
+     | Remember Users
+     |--------------------------------------------------------------------------
+     |
+     | Set this to true to issue Laravel's persistent "remember me" cookie
+     | after a successful SSO login. The user model must have a remember_token
+     | column, as provided by Laravel's default users migration.
+     |
+     */
+
+    'remember' => false,
+
+    /*
+     |--------------------------------------------------------------------------
      | Profile URL
      |--------------------------------------------------------------------------
      |
