@@ -27,6 +27,14 @@
         white-space: nowrap;
     }
 
+    .eighteen73-sso-error {
+        margin-bottom: 12px;
+        font-size: 14px;
+        line-height: 20px;
+        text-align: center;
+        color: #dc2626;
+    }
+
     /* Dark mode */
     @media (prefers-color-scheme: dark) {
         .dark .eighteen73-sso-button {
@@ -37,10 +45,18 @@
         .dark .eighteen73-sso-button:hover {
             background-color: #e3dedc;
         }
+
+        .dark .eighteen73-sso-error {
+            color: #f87171;
+        }
     }
 </style>
 
 <div class="eighteen73-sso-button-container">
+    @if ($ssoError = session('errors')?->first('sso'))
+        <p class="eighteen73-sso-error" role="alert">{{ $ssoError }}</p>
+    @endif
+
     <a href="{{ route('sso.login') }}" class="eighteen73-sso-button">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" class="eighteen73-sso-logo">
             <path

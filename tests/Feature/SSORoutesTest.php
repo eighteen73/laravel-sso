@@ -3,8 +3,12 @@
 use Eighteen73\SSO\Actions\ResolveUserContract;
 use Eighteen73\SSO\Tests\TestUser;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Laravel\Socialite\Contracts\User;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User as ProviderUser;
 
 it('redirects to the logto authorisation endpoint on login', function () {
@@ -67,10 +71,23 @@ it('redirects back to login when the provider base url is missing', function () 
 });
 
 it('handles callback gracefully when socialite fails', function () {
+    Exceptions::fake();
+
     $response = $this->get('/sso/callback');
 
     $response->assertRedirect('/login');
     $response->assertSessionHasErrors(['sso' => 'Authentication failed or was cancelled.']);
+    Exceptions::assertReported(InvalidStateException::class);
+});
+
+it('shows the sso error above the login button', function () {
+    session()->flash('errors', (new ViewErrorBag)->put('default', new MessageBag([
+        'sso' => 'Your email address must be verified before you can sign in.',
+    ])));
+
+    expect(view('sso::login-button')->render())
+        ->toContain('role="alert"')
+        ->toContain('Your email address must be verified before you can sign in.');
 });
 
 it('remembers users when configured', function () {

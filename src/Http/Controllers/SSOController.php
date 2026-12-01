@@ -48,6 +48,7 @@ class SSOController extends Controller
         try {
             $ssoUser = Socialite::driver($provider)->user();
         } catch (\Exception $e) {
+            report($e);
             event(new SSOLoginFailed($provider, null, $e));
 
             return redirect('/login')->withErrors(['sso' => 'Authentication failed or was cancelled.']);
@@ -68,6 +69,7 @@ class SSOController extends Controller
 
             return redirect('/login')->withErrors(['sso' => $e->getMessage()]);
         } catch (\Exception $e) {
+            report($e);
             event(new SSOLoginFailed($provider, $ssoUser, $e));
 
             return redirect('/login')->withErrors(['sso' => 'An unexpected error occurred during login.']);
