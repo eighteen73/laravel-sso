@@ -1,12 +1,12 @@
-# Eighteen73 SSO
+# eighteen73 SSO
 
-A reusable Laravel package for integrating Single Sign-On (SSO) using Laravel Socialite, with built-in support for Zitadel and Filament.
+A reusable Laravel package for integrating Single Sign-On (SSO) using Laravel Socialite, with built-in support for Logto and Filament.
 
 **Note:** This is an opinionated, internal project designed primarily to meet the requirements of eighteen73. While it is open-sourced and feedback is welcome, its development is driven by our specific needs and workflows.
 
 ## Features
 
-- Automatic Socialite provider registration for Zitadel.
+- Automatic Socialite provider registration for Logto.
 - Dedicated `sso_accounts` table to map SSO identities to local users.
 - Optional user model helpers for SSO account relationships and login policy checks.
 - Configurable user resolution with opt-in auto-creation logic.
@@ -34,24 +34,36 @@ Run the migrations:
 php artisan migrate
 ```
 
+Then add your Logto application's details to `.env`. Create a **Traditional Web** application in the Logto Admin Console, add `{APP_URL}/sso/callback` as a redirect URI and `{APP_URL}` as a post sign-out redirect URI.
+
+```env
+LOGTO_BASE_URL=https://auth.example.com
+LOGTO_CLIENT_ID=
+LOGTO_CLIENT_SECRET=
+```
+
+`LOGTO_BASE_URL` is the Logto endpoint without the trailing `/oidc`. MFA is enforced through Logto's own multi-factor auth settings rather than by this package.
+
 ## Configuration
 
 The configuration file is located at `config/sso.php`. You can customise the following:
 
-- `provider`: The Socialite driver to use (defaulting to `zitadel`).
+- `provider`: The Socialite driver to use (defaulting to `logto`).
 - `auto_create_users`: Whether to create a new local user if the SSO email is not found. This is disabled by default, so unknown SSO users are rejected unless you explicitly opt into provisioning.
+- `require_verified_email`: When an SSO identity is not yet linked, it is matched to (or used to create) a local user by email. This is only allowed when Logto reports `email_verified: true`. Enabled by default; set `SSO_REQUIRE_VERIFIED_EMAIL=false` to disable. Identities already linked by provider ID are unaffected.
+- `scopes`: Extra scopes to request on top of `openid`, `profile` and `email`. Logto only returns some claims when their scope is requested, for example `['custom_data', 'roles']`.
 - `redirect_path`: The path to redirect to after a successful login.
 - `user_resolver`: The action class used to map SSO data to a local user.
 - `filament`: Settings for Filament integration, including which panels to display the SSO button on.
 
 ## Global Logout
 
-The package provides a `/sso/logout` route that not only logs the user out of your local Laravel application but also securely terminates their global SSO session at Zitadel (or the active provider). By default, the user will be redirected back to your application's home page after logging out of Zitadel.
+The package provides a `/sso/logout` route that not only logs the user out of your local Laravel application but also securely terminates their global SSO session via Logto's OIDC end-session endpoint (`/oidc/session/end`). By default, the user will be redirected back to your application's home page after logging out of Logto.
 
-To customise the return path, ensure you set the `ZITADEL_POST_LOGOUT_REDIRECT_URI` environment variable in your host application:
+To customise the return path, set the `LOGTO_POST_LOGOUT_REDIRECT_URI` environment variable in your host application, and add the same URL to the application's post sign-out redirect URIs in Logto:
 
 ```env
-ZITADEL_POST_LOGOUT_REDIRECT_URI=https://your-app.com/logged-out
+LOGTO_POST_LOGOUT_REDIRECT_URI=https://your-app.com/logged-out
 ```
 
 ## Customising User Resolution
@@ -108,30 +120,35 @@ The default policy methods are permissive: `requiresSsoLogin()` returns `false`,
 
 ### User Profile Management URL
 
-The trait also provides a `getSsoProfileUrl(?string $provider = null)` method to generate a link to the user's external SSO account profile page (e.g. Zitadel console profile management at `{ZITADEL_BASE_URL}/ui/console/users/me`):
+The trait also provides a `getSsoProfileUrl(?string $provider = null)` method that returns a link to the user's external SSO account profile page. Logto has no standard profile page, so this returns `null` unless you set `profile_url` in `config/sso.php` or `SSO_PROFILE_URL` in your `.env` file:
 
 ```php
-// Returns https://your-zitadel-domain.com/ui/console/users/me (or sso.profile_url if configured)
+// Returns the configured sso.profile_url, or null
 $profileUrl = $user->getSsoProfileUrl();
 ```
 
-You can also explicitly configure `profile_url` in `config/sso.php` or set `SSO_PROFILE_URL` in your `.env` file to override the default profile URL structure.
-
 ### SSO User Details & Attribute Syncing
 
-The package automatically captures all raw OpenID Connect (OIDC) claims returned by Zitadel / Socialite on every login and stores them as JSON in the `sso_accounts.claims` column.
+The package automatically captures all raw OpenID Connect (OIDC) claims returned by Logto / Socialite on every login and stores them as JSON in the `sso_accounts.claims` column.
 
 #### Accessing Claims via HasSsoAccounts Trait
 ```php
 // Retrieve all raw claims returned during the last login
 $claims = $user->getSsoClaims();
 
-// Retrieve a specific claim (e.g. given_name, family_name, locale, or Zitadel metadata)
-$department = $user->getSsoClaim('urn:zitadel:iam:user:metadata.department');
+// Retrieve a specific claim (e.g. given_name, family_name, locale, or Logto custom data)
+// custom_data is only returned when 'custom_data' is in sso.scopes
+$department = $user->getSsoClaim('custom_data.department');
 
 // Get the user's avatar URL
 $avatar = $user->getSsoAvatar();
+
+// Logto global roles (requires 'roles' in sso.scopes)
+$roles = $user->getSsoRoles();
+$isAdmin = $user->hasSsoRole('admin');
 ```
+
+Claims are a snapshot taken at login. Changes made in Logto (such as removing a role) are not seen until the user next signs in through SSO. If revocation needs to take effect promptly, keep `sso.remember` disabled and use short session lifetimes.
 
 #### Automatic Attribute Syncing
 By default, the package automatically syncs SSO claims directly to matching columns on your local `User` model on login (`first_name`, `last_name`, `name`, `avatar_url`). You can configure this in `config/sso.php`:
@@ -146,6 +163,16 @@ By default, the package automatically syncs SSO claims directly to matching colu
     'avatar_url' => 'avatar',
 ],
 ```
+
+## Upgrading from the Zitadel version
+
+This release replaces Zitadel with Logto and is not backwards compatible. The last Zitadel release is tagged `zitadel-final`.
+
+- `socialiteproviders/zitadel` is replaced by `socialiteproviders/logto`, and the provider name changes from `zitadel` to `logto`.
+- `ZITADEL_*` environment variables are replaced by `LOGTO_*`, and `services.zitadel` by `services.logto`.
+- The `sso.zitadel` options (`enforce_mfa`, `select_account`) are removed. Enforce MFA in Logto instead.
+- `getSsoProfileUrl()` no longer builds a provider URL and returns `sso.profile_url` only.
+- Unlinked identities now need a verified email to be linked by email (see `require_verified_email`).
 
 ## Testing
 

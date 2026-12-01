@@ -31,19 +31,7 @@ trait HasSsoAccounts
 
     public function getSsoProfileUrl(?string $provider = null): ?string
     {
-        if ($customUrl = config('sso.profile_url')) {
-            return $customUrl;
-        }
-
-        $provider = $provider ?? config('sso.provider', 'zitadel');
-
-        if ($provider === 'zitadel') {
-            $baseUrl = config('sso.config.base_url') ?? config('services.zitadel.base_url');
-
-            return $baseUrl ? rtrim($baseUrl, '/').'/ui/console/users/me' : null;
-        }
-
-        return null;
+        return config('sso.profile_url');
     }
 
     public function getSsoClaims(?string $provider = null): array
@@ -64,5 +52,17 @@ trait HasSsoAccounts
     public function getSsoAvatar(?string $provider = null): ?string
     {
         return $this->getSsoClaim('picture', null, $provider);
+    }
+
+    public function getSsoRoles(?string $provider = null): array
+    {
+        $roles = $this->getSsoClaim('roles', [], $provider);
+
+        return is_array($roles) ? array_values(array_filter($roles, 'is_string')) : [];
+    }
+
+    public function hasSsoRole(string $role, ?string $provider = null): bool
+    {
+        return in_array($role, $this->getSsoRoles($provider), true);
     }
 }

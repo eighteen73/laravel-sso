@@ -14,24 +14,36 @@ class SSOController extends Controller
 {
     public function login()
     {
-        $provider = config('sso.provider', 'zitadel');
+        $provider = config('sso.provider', 'logto');
         $loginParameters = array_filter(
-            $this->loginParameters($provider),
+            config('sso.login_parameters', []),
             fn ($value) => $value !== null && $value !== ''
         );
 
-        $driver = Socialite::driver($provider);
+        try {
+            $driver = Socialite::driver($provider);
 
-        if ($loginParameters !== []) {
-            $driver->with($loginParameters);
+            if ($scopes = config('sso.scopes', [])) {
+                $driver->scopes($scopes);
+            }
+
+            if ($loginParameters !== []) {
+                $driver->with($loginParameters);
+            }
+
+            return $driver->redirect();
+        } catch (\InvalidArgumentException $e) {
+            // Missing provider configuration (e.g. LOGTO_BASE_URL) or an unknown driver
+            report($e);
+            event(new SSOLoginFailed($provider, null, $e));
+
+            return redirect('/login')->withErrors(['sso' => 'Single sign-on is not configured correctly.']);
         }
-
-        return $driver->redirect();
     }
 
     public function callback(Request $request)
     {
-        $provider = config('sso.provider', 'zitadel');
+        $provider = config('sso.provider', 'logto');
 
         try {
             $ssoUser = Socialite::driver($provider)->user();
@@ -39,12 +51,6 @@ class SSOController extends Controller
             event(new SSOLoginFailed($provider, null, $e));
 
             return redirect('/login')->withErrors(['sso' => 'Authentication failed or was cancelled.']);
-        }
-
-        if ($provider === 'zitadel' && config('sso.zitadel.enforce_mfa', false) && ! $this->hasMfaAuthenticationMethod($ssoUser->accessTokenResponseBody['id_token'] ?? null)) {
-            event(new SSOLoginFailed($provider, $ssoUser, new SSOException('Multi-factor authentication is required.')));
-
-            return redirect('/login')->withErrors(['sso' => 'Multi-factor authentication is required.']);
         }
 
         // Store the ID token for global logout
@@ -74,66 +80,23 @@ class SSOController extends Controller
 
     public function logout(Request $request)
     {
-        $provider = config('sso.provider', 'zitadel');
+        $provider = config('sso.provider', 'logto');
         $idToken = session('sso_id_token');
 
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        if ($idToken && $provider === 'zitadel') {
-            try {
-                // Zitadel Socialite provider supports getLogoutUrl
-                $logoutUrl = Socialite::driver($provider)->getLogoutUrl($idToken);
+        $baseUrl = config("services.{$provider}.base_url");
 
-                return redirect()->away($logoutUrl);
-            } catch (\Exception $e) {
-                // Fallback if something goes wrong
-            }
+        if ($idToken && $baseUrl) {
+            return redirect()->away(rtrim($baseUrl, '/').'/oidc/session/end?'.http_build_query([
+                'id_token_hint' => $idToken,
+                'post_logout_redirect_uri' => config("services.{$provider}.post_logout_redirect_uri"),
+                'client_id' => config("services.{$provider}.client_id"),
+            ]));
         }
 
         return redirect('/');
-    }
-
-    private function hasMfaAuthenticationMethod(?string $idToken): bool
-    {
-        if (! $idToken) {
-            return false;
-        }
-
-        $parts = explode('.', $idToken);
-
-        if (count($parts) < 2) {
-            return false;
-        }
-
-        $payload = json_decode(base64_decode(strtr($parts[1], '-_', '+/')), true);
-
-        if (! is_array($payload) || ! isset($payload['amr'])) {
-            return false;
-        }
-
-        $methods = is_array($payload['amr']) ? $payload['amr'] : explode(' ', (string) $payload['amr']);
-
-        return in_array('mfa', $methods, true);
-    }
-
-    private function loginParameters(string $provider): array
-    {
-        $parameters = config('sso.login_parameters', []);
-
-        if ($provider !== 'zitadel' || ! config('sso.zitadel.select_account', false)) {
-            return $parameters;
-        }
-
-        $prompts = array_filter(explode(' ', (string) ($parameters['prompt'] ?? '')));
-
-        if (! in_array('select_account', $prompts, true)) {
-            $prompts[] = 'select_account';
-        }
-
-        $parameters['prompt'] = implode(' ', $prompts);
-
-        return $parameters;
     }
 }

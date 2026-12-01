@@ -9,8 +9,8 @@ use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use SocialiteProviders\Logto\Provider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
-use SocialiteProviders\Zitadel\Provider;
 
 class SSOServiceProvider extends ServiceProvider
 {
@@ -37,13 +37,13 @@ class SSOServiceProvider extends ServiceProvider
             ], 'sso-views');
         }
 
-        // Automatically inject the zitadel config if it's missing from the host app
-        if (! config()->has('services.zitadel')) {
-            config(['services.zitadel' => config('sso.config')]);
+        // Automatically inject the logto config if it's missing from the host app
+        if (! config()->has('services.logto')) {
+            config(['services.logto' => config('sso.config')]);
         }
 
         Event::listen(function (SocialiteWasCalled $event) {
-            $event->extendSocialite('zitadel', Provider::class);
+            $event->extendSocialite('logto', Provider::class);
         });
 
         $this->registerFilamentIntegration();

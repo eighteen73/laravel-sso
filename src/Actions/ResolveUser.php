@@ -4,6 +4,7 @@ namespace Eighteen73\SSO\Actions;
 
 use Eighteen73\SSO\Events\SSOUserCreated;
 use Eighteen73\SSO\Events\SSOUserResolved;
+use Eighteen73\SSO\Exceptions\UnverifiedEmailException;
 use Eighteen73\SSO\Exceptions\UserNotFoundException;
 use Eighteen73\SSO\Models\SSOAccount;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -31,6 +32,10 @@ class ResolveUser implements ResolveUserContract
             return $user;
         }
 
+        if (config('sso.require_verified_email', true) && ! $this->hasVerifiedEmail($ssoUser)) {
+            throw new UnverifiedEmailException('Your email address must be verified before you can sign in.');
+        }
+
         $userModel = config('auth.providers.users.model', User::class);
         $user = $userModel::where('email', $ssoUser->getEmail())->first();
 
@@ -49,6 +54,13 @@ class ResolveUser implements ResolveUserContract
         event(new SSOUserResolved($provider, $ssoUser, $user));
 
         return $user;
+    }
+
+    protected function hasVerifiedEmail(ProviderUser $ssoUser): bool
+    {
+        $rawClaims = is_array($ssoUser->user ?? null) ? $ssoUser->user : [];
+
+        return ($rawClaims['email_verified'] ?? false) === true;
     }
 
     protected function createUser(ProviderUser $ssoUser, string $userModel): Authenticatable

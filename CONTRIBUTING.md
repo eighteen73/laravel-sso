@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for considering contributing to the Eighteen73 SSO package.
+Thank you for considering contributing to the eighteen73 SSO package.
 
 **Important Notice:** This is an opinionated, internal project designed for the specific needs of eighteen73. While we welcome feedback and pull requests, please be aware that we may decline changes that diverge from our internal architectural preferences or requirements.
 
@@ -27,4 +27,4 @@ If you discover a security vulnerability within this package, please send an e-m
 
 ## License
 
-The Eighteen73 SSO package is open-sourced software licensed under the [MIT license](LICENSE.md).
+The eighteen73 SSO package is open-sourced software licensed under the [MIT license](LICENSE.md).

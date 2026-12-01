@@ -11,7 +11,7 @@ return [
      | The default Socialite provider to use for SSO authentication.
      |
      */
-    'provider' => 'zitadel',
+    'provider' => 'logto',
 
     /*
      |--------------------------------------------------------------------------
@@ -25,6 +25,19 @@ return [
      |
      */
     'auto_create_users' => false,
+
+    /*
+     |--------------------------------------------------------------------------
+     | Require Verified Email
+     |--------------------------------------------------------------------------
+     |
+     | When an SSO identity is not yet linked, it is matched to (or used to
+     | create) a local user by email. With this enabled, that only happens if
+     | the provider's email_verified claim is true. Identities already linked
+     | by provider ID are unaffected.
+     |
+     */
+    'require_verified_email' => env('SSO_REQUIRE_VERIFIED_EMAIL', true),
 
     /*
      |--------------------------------------------------------------------------
@@ -74,9 +87,8 @@ return [
      | Profile URL
      |--------------------------------------------------------------------------
      |
-     | The URL where users can manage their SSO account profile. If set to null,
-     | the package will automatically build a default profile URL based on the
-     | active Socialite provider (e.g. Zitadel console profile management).
+     | The URL where users can manage their SSO account profile. Logto has no
+     | standard profile page, so this is null unless SSO_PROFILE_URL is set.
      |
      */
     'profile_url' => env('SSO_PROFILE_URL'),
@@ -88,26 +100,22 @@ return [
      |
      | Extra OpenID Connect authorisation request parameters to send on every
      | SSO login redirect. For example, ['prompt' => 'login'] forces users to
-     | re-authenticate. Provider-specific MFA parameters can also be set here.
+     | re-authenticate. Enforce MFA in Logto's sign-in experience instead.
      |
      */
     'login_parameters' => [],
 
     /*
      |--------------------------------------------------------------------------
-     | Zitadel Options
+     | Additional Scopes
      |--------------------------------------------------------------------------
      |
-     | Zitadel-specific login behaviour. MFA enforcement verifies that Zitadel's
-     | ID token includes the "mfa" authentication method reference. Enable Force
-     | MFA in Zitadel's login policy so users are prompted before returning here.
-     | Account selection sends prompt=select_account on every login redirect.
+     | Extra scopes to request on top of the provider defaults (openid, profile
+     | and email). Logto only returns some claims when their scope is requested,
+     | for example 'custom_data', 'roles' or 'phone'.
      |
      */
-    'zitadel' => [
-        'enforce_mfa' => env('ZITADEL_ENFORCE_MFA', false),
-        'select_account' => env('ZITADEL_SELECT_ACCOUNT', false),
-    ],
+    'scopes' => [],
 
     /*
      |--------------------------------------------------------------------------
@@ -149,19 +157,20 @@ return [
 
     /*
      |--------------------------------------------------------------------------
-     | Zitadel Configuration
+     | Logto Configuration
      |--------------------------------------------------------------------------
      |
-     | The configuration for the Zitadel Socialite provider. This will be
+     | The configuration for the Logto Socialite provider. This will be
      | automatically merged into the 'services' configuration if it
-     | is missing from the host application's services.php file.
+     | is missing from the host application's services.php file. The base
+     | URL excludes the trailing /oidc (e.g. https://auth.example.com).
      |
      */
     'config' => [
-        'client_id' => env('ZITADEL_CLIENT_ID'),
-        'client_secret' => env('ZITADEL_CLIENT_SECRET'),
-        'redirect' => env('ZITADEL_REDIRECT_URI', env('APP_URL').'/sso/callback'),
-        'base_url' => env('ZITADEL_BASE_URL'),
-        'post_logout_redirect_uri' => env('ZITADEL_POST_LOGOUT_REDIRECT_URI', env('APP_URL')),
+        'client_id' => env('LOGTO_CLIENT_ID'),
+        'client_secret' => env('LOGTO_CLIENT_SECRET'),
+        'redirect' => env('LOGTO_REDIRECT_URI', env('APP_URL').'/sso/callback'),
+        'base_url' => env('LOGTO_BASE_URL'),
+        'post_logout_redirect_uri' => env('LOGTO_POST_LOGOUT_REDIRECT_URI', env('APP_URL')),
     ],
 ];
