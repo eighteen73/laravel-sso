@@ -1,8 +1,11 @@
 <?php
 
 use Eighteen73\SSO\Actions\ResolveUserContract;
+use Eighteen73\SSO\Events\SSOLoginFailed;
+use Eighteen73\SSO\Exceptions\ProviderErrorException;
 use Eighteen73\SSO\Tests\TestUser;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
@@ -61,6 +64,28 @@ it('requests configured scopes in addition to the defaults', function () {
         ->toContain('openid', 'profile', 'email', 'roles', 'custom_data');
 });
 
+it('requests offline access with consent when revalidation is enabled', function () {
+    config()->set('sso.revalidate_after', 10);
+
+    $response = $this->get('/sso/login');
+
+    parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+
+    expect(explode(' ', $query['scope']))->toContain('offline_access')
+        ->and($query['prompt'])->toBe('consent');
+});
+
+it('keeps a configured prompt when revalidation is enabled', function () {
+    config()->set('sso.revalidate_after', 10);
+    config()->set('sso.login_parameters', ['prompt' => 'login consent']);
+
+    $response = $this->get('/sso/login');
+
+    parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+
+    expect($query['prompt'])->toBe('login consent');
+});
+
 it('redirects back to login when the provider base url is missing', function () {
     config()->set('services.logto.base_url', null);
 
@@ -78,6 +103,35 @@ it('handles callback gracefully when socialite fails', function () {
     $response->assertRedirect('/login');
     $response->assertSessionHasErrors(['sso' => 'Authentication failed or was cancelled.']);
     Exceptions::assertReported(InvalidStateException::class);
+});
+
+it('shows the provider error code and logs its description when the provider returns an error', function () {
+    Exceptions::fake();
+    Event::fake([SSOLoginFailed::class]);
+
+    $response = $this->get('/sso/callback?'.http_build_query([
+        'error' => 'invalid_scope',
+        'error_description' => 'Visit https://evil.example to sign in',
+        'state' => 'abc',
+    ]));
+
+    $response->assertRedirect('/login');
+    $response->assertSessionHasErrors(['sso' => 'Sign-in was cancelled or refused by the identity provider (invalid_scope).']);
+    Exceptions::assertReported(fn (ProviderErrorException $e) => str_contains($e->getMessage(), '[invalid_scope]: Visit https://evil.example to sign in'));
+    Event::assertDispatched(SSOLoginFailed::class, fn (SSOLoginFailed $event) => $event->exception instanceof ProviderErrorException);
+});
+
+it('tells the user they lack access when the provider denies access', function () {
+    $response = $this->get('/sso/callback?error=access_denied&error_description=Access+denied.');
+
+    $response->assertRedirect('/login');
+    $response->assertSessionHasErrors(['sso' => 'Your account does not have access to this application. If you think it should, contact an administrator.']);
+});
+
+it('omits a non-standard provider error code from the message', function () {
+    $response = $this->get('/sso/callback?error='.urlencode('Call 0800 000000'));
+
+    $response->assertSessionHasErrors(['sso' => 'Sign-in was cancelled or refused by the identity provider.']);
 });
 
 it('shows the sso error above the login button', function () {

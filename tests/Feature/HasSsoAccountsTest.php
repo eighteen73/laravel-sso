@@ -50,10 +50,30 @@ it('can check sso accounts for a specific provider', function () {
         ->and($user->hasSsoAccount('github'))->toBeFalse();
 });
 
-it('defaults to permissive sso and password login policy', function () {
-    $user = new TestUser;
+it('requires sso login only for users linked to the current provider', function () {
+    $user = TestUser::create([
+        'name' => 'Test User',
+        'email' => 'test@example.com',
+        'password' => 'secret',
+    ]);
 
-    expect($user->requiresSsoLogin())->toBeFalse()
+    expect($user->requiresSsoLogin())->toBeFalse();
+
+    SSOAccount::create([
+        'user_id' => $user->getAuthIdentifier(),
+        'provider' => 'zitadel',
+        'provider_id' => 'old-user-id',
+    ]);
+
+    expect($user->requiresSsoLogin())->toBeFalse();
+
+    SSOAccount::create([
+        'user_id' => $user->getAuthIdentifier(),
+        'provider' => 'logto',
+        'provider_id' => 'logto-user-id',
+    ]);
+
+    expect($user->requiresSsoLogin())->toBeTrue()
         ->and($user->canUsePasswordLogin())->toBeTrue();
 });
 

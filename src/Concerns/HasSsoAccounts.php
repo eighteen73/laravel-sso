@@ -19,9 +19,13 @@ trait HasSsoAccounts
             ->exists();
     }
 
+    /**
+     * Users linked to the current provider must sign in through it, so that access
+     * removed at the provider cannot be bypassed with a password.
+     */
     public function requiresSsoLogin(): bool
     {
-        return false;
+        return $this->hasSsoAccount(config('sso.provider', 'logto'));
     }
 
     public function canUsePasswordLogin(): bool

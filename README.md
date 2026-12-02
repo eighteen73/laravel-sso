@@ -52,6 +52,7 @@ The configuration file is located at `config/sso.php`. You can customise the fol
 - `auto_create_users`: Whether to create a new local user if the SSO email is not found. This is disabled by default, so unknown SSO users are rejected unless you explicitly opt into provisioning.
 - `require_verified_email`: When an SSO identity is not yet linked, it is matched to (or used to create) a local user by email. This is only allowed when Logto reports `email_verified: true`. Enabled by default; set `SSO_REQUIRE_VERIFIED_EMAIL=false` to disable. Identities already linked by provider ID are unaffected.
 - `scopes`: Extra scopes to request on top of `openid`, `profile` and `email`. Logto only returns some claims when their scope is requested, for example `['custom_data', 'roles']`.
+- `revalidate_after`: How often, in minutes, to confirm that a signed-in SSO user still has access. See [Access Revalidation](#access-revalidation). Defaults to `10`; set `SSO_REVALIDATE_AFTER=null` to disable it.
 - `redirect_path`: The path to redirect to after a successful login.
 - `user_resolver`: The action class used to map SSO data to a local user.
 - `filament`: Settings for Filament integration, including which panels to display the SSO button on.
@@ -65,6 +66,26 @@ To customise the return path, set the `LOGTO_POST_LOGOUT_REDIRECT_URI` environme
 ```env
 LOGTO_POST_LOGOUT_REDIRECT_URI=https://your-app.com/logged-out
 ```
+
+## Access Revalidation
+
+A local session (and any "remember me" cookie) would otherwise outlive changes made in Logto, such as removing a user from an application's access rules. The package confirms access every `revalidate_after` minutes (10 by default) and signs out users who have lost it. Run `php artisan migrate` to add the `sso_accounts.validated_at` column; no other setup is needed for Filament panels.
+
+On the panels in `sso.filament.panels`, the package:
+
+- adds the `RevalidateSsoSession` middleware to the authenticated routes, and registers it as Livewire persistent middleware so actions on an open page are checked too;
+- replaces Filament's default login page with `Eighteen73\SSO\Filament\Login`, which refuses password logins for users whose `requiresSsoLogin()` is true (by default, users linked to the current provider), so removed access cannot be bypassed with a password. The check runs after the password is verified. Panels with a custom login page keep it; extend `Eighteen73\SSO\Filament\Login` to get the same check.
+
+Outside Filament, add `RevalidateSsoSession` to your authenticated routes yourself.
+
+How it works:
+
+- Logins request `offline_access` with `prompt=consent` (unless `login_parameters` sets a `prompt`), as Logto only issues a refresh token when both are present. Allow `offline_access` for the application in Logto.
+- On a request from a user with an SSO account whose last check is older than the interval, the middleware uses the refresh token. Logto checks the application's access rules again for refresh token requests.
+- If Logto refuses the refresh token (`invalid_grant`, or `access_denied` when the user no longer matches the application's access rules), the user is signed out with a message. Users with no refresh token, such as those signed in before revalidation was enabled, are asked to sign in again.
+- If Logto cannot be reached or returns another error, the user stays signed in, the error is reported, and the check is retried after a minute.
+- The check is per SSO account, so all of a user's sessions share the result. Idle users are checked on their next request.
+- Users without an SSO account for the current provider are not checked, and can still sign in with a password.
 
 ## Customising User Resolution
 
@@ -116,7 +137,7 @@ class User extends Authenticatable implements HasSsoAccountsContract
 }
 ```
 
-The default policy methods are permissive: `requiresSsoLogin()` returns `false`, and `canUsePasswordLogin()` returns `true`. Override them in your application when roles, tenants, or other local rules require stricter behavior.
+By default, `requiresSsoLogin()` returns `true` for users linked to the current provider (`sso.provider`), which the package's Filament login page uses to refuse their password logins. `canUsePasswordLogin()` returns `true`. Override either in your application when roles, tenants, or other local rules need different behaviour.
 
 ### User Profile Management URL
 
@@ -173,6 +194,10 @@ This release replaces Zitadel with Logto and is not backwards compatible. The la
 - The `sso.zitadel` options (`enforce_mfa`, `select_account`) are removed. Enforce MFA in Logto instead.
 - `getSsoProfileUrl()` no longer builds a provider URL and returns `sso.profile_url` only.
 - Unlinked identities now need a verified email to be linked by email (see `require_verified_email`).
+- Run `php artisan migrate` for the new `sso_accounts.validated_at` column.
+- [Access revalidation](#access-revalidation) is on by default. Existing users have no refresh token, so they are asked to sign in again once, on their first request at least `revalidate_after` minutes after their last SSO login. The application in Logto must allow `offline_access`.
+- Users linked to the current provider can no longer sign in with a password on Filament panels that use the default login page.
+- Logto access rules are enforced through the application's Rules tab in Logto; denied users see a message on the login page.
 
 ## Testing
 

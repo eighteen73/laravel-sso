@@ -119,6 +119,20 @@ return [
 
     /*
      |--------------------------------------------------------------------------
+     | Access Revalidation
+     |--------------------------------------------------------------------------
+     |
+     | How often, in minutes, to confirm with the provider that a signed-in SSO
+     | user still has access, using a refresh token. The RevalidateSsoSession
+     | middleware is added to Filament panels automatically. Logins also
+     | request offline_access. Users whose access was removed are signed out
+     | on their next request after the interval. Null disables revalidation.
+     |
+     */
+    'revalidate_after' => env('SSO_REVALIDATE_AFTER', 10),
+
+    /*
+     |--------------------------------------------------------------------------
      | User Resolver Action
      |--------------------------------------------------------------------------
      |

@@ -100,6 +100,7 @@ class ResolveUser implements ResolveUserContract
             'refresh_token' => $ssoUser->refreshToken,
             'expires_at' => ! empty($ssoUser->expiresIn) ? now()->addSeconds($ssoUser->expiresIn) : null,
             'claims' => is_array($ssoUser->user) ? $ssoUser->user : null,
+            'validated_at' => now(),
         ]);
     }
 
@@ -110,6 +111,7 @@ class ResolveUser implements ResolveUserContract
             'refresh_token' => $ssoUser->refreshToken,
             'expires_at' => ! empty($ssoUser->expiresIn) ? now()->addSeconds($ssoUser->expiresIn) : $socialAccount->expires_at,
             'claims' => is_array($ssoUser->user) ? $ssoUser->user : $socialAccount->claims,
+            'validated_at' => now(),
         ]);
     }
 
