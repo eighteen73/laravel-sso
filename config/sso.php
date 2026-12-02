@@ -46,16 +46,16 @@ return [
      |
      | Automatically sync fields from the SSO provider to the local user model on
      | login. Keys are local model column names, values are OIDC claims or
-     | Socialite getters ('avatar', 'email', 'given_name', 'family_name', etc.).
-     | If a target column does not exist on the user model, it will be skipped.
+     | Socialite getters ('name', 'nickname', 'avatar', 'email', etc.). 'name' is
+     | the full display name and 'nickname' the short name. If a target column
+     | does not exist on the user model, it will be skipped.
      |
      */
     'sync_attributes_on_login' => env('SSO_SYNC_ATTRIBUTES', true),
 
     'attribute_map' => [
-        'first_name' => 'given_name',
-        'last_name' => 'family_name',
         'name' => 'name',
+        'nickname' => 'nickname',
         'avatar_url' => 'avatar',
     ],
 

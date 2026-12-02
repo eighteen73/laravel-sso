@@ -157,7 +157,7 @@ The package automatically captures all raw OpenID Connect (OIDC) claims returned
 // Retrieve all raw claims returned during the last login
 $claims = $user->getSsoClaims();
 
-// Retrieve a specific claim (e.g. given_name, family_name, locale, or Logto custom data)
+// Retrieve a specific claim (e.g. nickname, locale, or Logto custom data)
 // custom_data is only returned when 'custom_data' is in sso.scopes
 $department = $user->getSsoClaim('custom_data.department');
 
@@ -169,21 +169,22 @@ $roles = $user->getSsoRoles();
 $isAdmin = $user->hasSsoRole('admin');
 ```
 
-Claims are a snapshot taken at login. Changes made in Logto (such as removing a role) are not seen until the user next signs in through SSO. If revocation needs to take effect promptly, keep `sso.remember` disabled and use short session lifetimes.
+Claims are a snapshot taken at login. Changes made in Logto (such as removing a role or changing a nickname) are not seen until the user next signs in through SSO. Loss of access to the application is handled separately by [Access Revalidation](#access-revalidation).
 
 #### Automatic Attribute Syncing
-By default, the package automatically syncs SSO claims directly to matching columns on your local `User` model on login (`first_name`, `last_name`, `name`, `avatar_url`). You can configure this in `config/sso.php`:
+By default, the package syncs SSO claims to matching columns on your local `User` model on login: `name` (the full display name), `nickname` (the short name) and `avatar_url`. Columns that do not exist are skipped, and claims that are not set (Logto omits empty profile values) leave the column unchanged. Given and family name are not used. You can configure this in `config/sso.php`:
 
 ```php
 'sync_attributes_on_login' => env('SSO_SYNC_ATTRIBUTES', true),
 
 'attribute_map' => [
-    'first_name' => 'given_name',
-    'last_name'  => 'family_name',
     'name'       => 'name',
+    'nickname'   => 'nickname',
     'avatar_url' => 'avatar',
 ],
 ```
+
+In Logto, set the short name as `nickname` in the user's profile.
 
 ## Upgrading from the Zitadel version
 
@@ -198,6 +199,7 @@ This release replaces Zitadel with Logto and is not backwards compatible. The la
 - [Access revalidation](#access-revalidation) is on by default. Existing users have no refresh token, so they are asked to sign in again once, on their first request at least `revalidate_after` minutes after their last SSO login. The application in Logto must allow `offline_access`.
 - Users linked to the current provider can no longer sign in with a password on Filament panels that use the default login page.
 - Logto access rules are enforced through the application's Rules tab in Logto; denied users see a message on the login page.
+- The default `attribute_map` and auto-created users no longer use given or family name (`first_name`, `last_name`). They use `name` and `nickname` instead. Add the old mappings to your published config if you still need them.
 
 ## Testing
 

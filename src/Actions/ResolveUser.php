@@ -72,10 +72,11 @@ class ResolveUser implements ResolveUserContract
             'password' => Hash::make(Str::random(32)),
         ];
 
-        $name = $ssoUser->getName() ?? $ssoUser->getNickname() ?? 'User';
-        $data['name'] = $name;
-        $data['first_name'] = $rawClaims['given_name'] ?? Str::before($name, ' ');
-        $data['last_name'] = $rawClaims['family_name'] ?? Str::after($name, ' ');
+        $data['name'] = $ssoUser->getName() ?? $rawClaims['nickname'] ?? 'User';
+
+        if (! empty($rawClaims['nickname'])) {
+            $data['nickname'] = $rawClaims['nickname'];
+        }
 
         $model = new $userModel;
         $table = $model->getTable();
