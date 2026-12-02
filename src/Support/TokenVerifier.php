@@ -27,6 +27,17 @@ class TokenVerifier
      */
     protected const KEYS_TTL = 3600;
 
+    /**
+     * Signature algorithms each JWK key type can verify, used when a key does not name its own.
+     *
+     * @var array<string, list<string>>
+     */
+    protected const KEY_TYPE_ALGORITHMS = [
+        'RSA' => ['RS256', 'RS384', 'RS512'],
+        'EC' => ['ES256', 'ES256K', 'ES384'],
+        'OKP' => ['EdDSA'],
+    ];
+
     public function __construct(protected string $provider) {}
 
     public static function make(): self
@@ -89,10 +100,52 @@ class TokenVerifier
         JWT::$leeway = static::LEEWAY;
 
         try {
-            return json_decode(json_encode(JWT::decode($jwt, JWK::parseKeySet($keys))), true);
+            return json_decode(json_encode(JWT::decode($jwt, JWK::parseKeySet($this->withAlgorithms($keys, $jwt)))), true);
         } finally {
             JWT::$leeway = $leeway;
         }
+    }
+
+    /**
+     * Give the token's signing key an algorithm when the provider's JWKS omits it.
+     *
+     * "alg" is optional in a JWK (RFC 7517), so the token header's algorithm is used instead,
+     * but only for the key named by the header's "kid" and only if that key type can verify it.
+     * Other keys without an algorithm cannot verify this token, so they are left out rather
+     * than making the whole key set unreadable.
+     *
+     * @param  array<string, mixed>  $keys
+     * @return array<string, mixed>
+     */
+    protected function withAlgorithms(array $keys, string $jwt): array
+    {
+        if (! is_array($keys['keys'] ?? null)) {
+            return $keys;
+        }
+
+        $header = json_decode(JWT::urlsafeB64Decode(explode('.', $jwt)[0]), true);
+        $algorithm = is_array($header) ? ($header['alg'] ?? null) : null;
+        $keyId = is_array($header) ? ($header['kid'] ?? null) : null;
+
+        $usableKeys = [];
+
+        foreach ($keys['keys'] as $key) {
+            if (! is_array($key) || isset($key['alg'])) {
+                $usableKeys[] = $key;
+
+                continue;
+            }
+
+            $isTokenKey = is_string($keyId) && ($key['kid'] ?? null) === $keyId;
+
+            if ($isTokenKey && in_array($algorithm, static::KEY_TYPE_ALGORITHMS[$key['kty'] ?? ''] ?? [], true)) {
+                $usableKeys[] = [...$key, 'alg' => $algorithm];
+            }
+        }
+
+        $keys['keys'] = $usableKeys;
+
+        return $keys;
     }
 
     /**
