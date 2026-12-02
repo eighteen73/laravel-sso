@@ -3,12 +3,17 @@
 namespace Eighteen73\SSO\Http\Controllers;
 
 use Eighteen73\SSO\Actions\ResolveUserContract;
+use Eighteen73\SSO\Contracts\HasSsoAccounts;
 use Eighteen73\SSO\Events\SSOLoginFailed;
+use Eighteen73\SSO\Exceptions\InvalidTokenException;
 use Eighteen73\SSO\Exceptions\ProviderErrorException;
 use Eighteen73\SSO\Exceptions\SSOException;
+use Eighteen73\SSO\Support\SsoSession;
+use Eighteen73\SSO\Support\TokenVerifier;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 
@@ -47,7 +52,7 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, null, $e));
 
-            return redirect('/login')->withErrors(['sso' => 'Single sign-on is not configured correctly.']);
+            return redirect('/login')->withErrors(['sso' => __('sso::messages.not_configured')]);
         }
     }
 
@@ -65,12 +70,27 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, null, $e));
 
-            return redirect('/login')->withErrors(['sso' => 'Authentication failed or was cancelled.']);
+            return redirect('/login')->withErrors(['sso' => __('sso::messages.callback_failed')]);
         }
 
-        // Store the ID token for global logout
-        if (! empty($ssoUser->accessTokenResponseBody['id_token'])) {
-            session()->put('sso_id_token', $ssoUser->accessTokenResponseBody['id_token']);
+        // The ID token carries the provider's session ID (sid), used for global and back-channel logout
+        $idToken = $ssoUser->accessTokenResponseBody['id_token'] ?? null;
+
+        try {
+            if (! is_string($idToken) || $idToken === '') {
+                throw new InvalidTokenException('The provider did not return an ID token.');
+            }
+
+            $idTokenClaims = TokenVerifier::make()->verify($idToken);
+
+            if (($idTokenClaims['sub'] ?? null) !== $ssoUser->getId()) {
+                throw new InvalidTokenException('The ID token subject does not match the user.');
+            }
+        } catch (InvalidTokenException $e) {
+            report($e);
+            event(new SSOLoginFailed($provider, $ssoUser, $e));
+
+            return redirect('/login')->withErrors(['sso' => __('sso::messages.invalid_token')]);
         }
 
         /** @var ResolveUserContract $resolver */
@@ -86,10 +106,13 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, $ssoUser, $e));
 
-            return redirect('/login')->withErrors(['sso' => 'An unexpected error occurred during login.']);
+            return redirect('/login')->withErrors(['sso' => __('sso::messages.unexpected_error')]);
         }
 
-        Auth::login($user, config('sso.remember', false));
+        // No remember-me: the provider's own session keeps users signed in, so every
+        // session carries a sid that back-channel logout can match
+        Auth::login($user);
+        SsoSession::start($request->session(), $idToken, $idTokenClaims);
 
         return redirect()->intended(config('sso.redirect_path', '/'));
     }
@@ -109,33 +132,90 @@ class SSOController extends Controller
         event(new SSOLoginFailed($provider, null, $e));
 
         if ($error === 'access_denied') {
-            return redirect('/login')->withErrors(['sso' => 'Your account does not have access to this application. If you think it should, contact an administrator.']);
+            return redirect('/login')->withErrors(['sso' => __('sso::messages.access_denied')]);
         }
 
-        $code = preg_match('/^[a-z_]+$/', $error) === 1 ? " ({$error})" : '';
+        $message = preg_match('/^[a-z_]+$/', $error) === 1
+            ? __('sso::messages.provider_error_code', ['code' => $error])
+            : __('sso::messages.provider_error');
 
-        return redirect('/login')->withErrors(['sso' => "Sign-in was cancelled or refused by the identity provider{$code}."]);
+        return redirect('/login')->withErrors(['sso' => $message]);
     }
 
+    /**
+     * Signs the user out of the application and the provider (global sign-out).
+     */
     public function logout(Request $request)
     {
-        $provider = config('sso.provider', 'logto');
-        $idToken = session('sso_id_token');
+        $idToken = $request->session()->get(SsoSession::ID_TOKEN);
 
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        $request->session()->put(SsoSession::SIGNED_OUT, true);
 
-        $baseUrl = config("services.{$provider}.base_url");
-
-        if ($idToken && $baseUrl) {
-            return redirect()->away(rtrim($baseUrl, '/').'/oidc/session/end?'.http_build_query([
-                'id_token_hint' => $idToken,
-                'post_logout_redirect_uri' => config("services.{$provider}.post_logout_redirect_uri"),
-                'client_id' => config("services.{$provider}.client_id"),
-            ]));
+        if ($url = SsoSession::endSessionUrl($idToken)) {
+            return redirect()->away($url);
         }
 
         return redirect('/');
+    }
+
+    /**
+     * Sends the user to their account page at the provider, to edit their profile.
+     */
+    public function profile(Request $request)
+    {
+        $user = $request->user();
+
+        $url = $user instanceof HasSsoAccounts
+            ? $user->getSsoProfileUrl()
+            : (config('sso.profile_url') ?? SsoSession::defaultProfileUrl());
+
+        abort_unless(filled($url), 404);
+
+        return redirect()->away($url);
+    }
+
+    /**
+     * OpenID Connect Back-Channel Logout: the provider calls this when a user signs out
+     * elsewhere. Matching sessions are signed out on their next request.
+     */
+    public function backChannelLogout(Request $request)
+    {
+        $logoutToken = $request->input('logout_token');
+
+        try {
+            if (! is_string($logoutToken) || $logoutToken === '') {
+                throw new InvalidTokenException('The request has no logout_token.');
+            }
+
+            $claims = TokenVerifier::make()->verify($logoutToken);
+
+            if (! array_key_exists(TokenVerifier::BACK_CHANNEL_LOGOUT_EVENT, (array) ($claims['events'] ?? []))) {
+                throw new InvalidTokenException('The logout token has no back-channel logout event.');
+            }
+
+            if (array_key_exists('nonce', $claims)) {
+                throw new InvalidTokenException('Logout tokens must not contain a nonce.');
+            }
+
+            if (empty($claims['sid']) && empty($claims['sub'])) {
+                throw new InvalidTokenException('The logout token has neither sid nor sub.');
+            }
+
+            // Reject replays of the same token
+            if (! empty($claims['jti']) && ! Cache::add('sso-logout-jti:'.hash('sha256', $claims['jti']), true, now()->addMinutes(10))) {
+                throw new InvalidTokenException('The logout token has already been used.');
+            }
+        } catch (InvalidTokenException $e) {
+            report($e);
+
+            return response()->json(['error' => 'invalid_request'], 400)->header('Cache-Control', 'no-store');
+        }
+
+        SsoSession::endFromBackChannel($claims['sid'] ?? null, $claims['sub'] ?? null);
+
+        return response()->noContent(200)->header('Cache-Control', 'no-store');
     }
 }

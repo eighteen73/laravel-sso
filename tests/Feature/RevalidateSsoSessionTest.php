@@ -51,23 +51,45 @@ it('does not check accounts validated within the interval', function () {
     Http::assertNothingSent();
 });
 
-it('stores the rotated tokens when the provider accepts the refresh token', function () {
-    Http::fake(['auth.example.com/oidc/token' => Http::response([
-        'access_token' => 'new-access-token',
-        'refresh_token' => 'new-refresh-token',
-        'expires_in' => 3600,
-    ])]);
+it('stores the rotated tokens and refreshed claims when the provider accepts the refresh token', function () {
+    Http::fake([
+        'auth.example.com/oidc/token' => Http::response([
+            'access_token' => 'new-access-token',
+            'refresh_token' => 'new-refresh-token',
+            'expires_in' => 3600,
+        ]),
+        'auth.example.com/oidc/me' => Http::response(['sub' => 'logto-123', 'name' => 'Renamed User', 'nickname' => 'Ren']),
+    ]);
     $account = ssoAccount($this->user);
 
     $this->actingAs($this->user)->get('/protected')->assertOk();
 
-    Http::assertSent(fn (Request $request) => $request['grant_type'] === 'refresh_token'
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/oidc/token')
+        && $request['grant_type'] === 'refresh_token'
         && $request['refresh_token'] === 'old-refresh-token');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/oidc/me')
+        && $request->hasHeader('Authorization', 'Bearer new-access-token'));
 
     $account->refresh();
     expect($account->token)->toBe('new-access-token')
         ->and($account->refresh_token)->toBe('new-refresh-token')
-        ->and($account->validated_at->gt(now()->subMinute()))->toBeTrue();
+        ->and($account->validated_at->gt(now()->subMinute()))->toBeTrue()
+        ->and($account->claims)->toMatchArray(['name' => 'Renamed User', 'nickname' => 'Ren'])
+        ->and($this->user->refresh()->name)->toBe('Renamed User');
+});
+
+it('keeps the stored claims when the userinfo response belongs to someone else', function () {
+    Exceptions::fake();
+    Http::fake([
+        'auth.example.com/oidc/token' => Http::response(['access_token' => 'new-access-token', 'expires_in' => 3600]),
+        'auth.example.com/oidc/me' => Http::response(['sub' => 'someone-else', 'name' => 'Intruder']),
+    ]);
+    $account = ssoAccount($this->user, ['claims' => ['sub' => 'logto-123', 'name' => 'Test User']]);
+
+    $this->actingAs($this->user)->get('/protected')->assertOk();
+
+    expect($account->refresh()->claims)->toBe(['sub' => 'logto-123', 'name' => 'Test User'])
+        ->and($this->user->refresh()->name)->toBe('Test User');
 });
 
 it('signs the user out when the provider refuses the refresh token', function (string $error) {

@@ -71,24 +71,11 @@ return [
 
     /*
      |--------------------------------------------------------------------------
-     | Remember Users
-     |--------------------------------------------------------------------------
-     |
-     | Set this to true to issue Laravel's persistent "remember me" cookie
-     | after a successful SSO login. The user model must have a remember_token
-     | column, as provided by Laravel's default users migration.
-     |
-     */
-
-    'remember' => false,
-
-    /*
-     |--------------------------------------------------------------------------
      | Profile URL
      |--------------------------------------------------------------------------
      |
-     | The URL where users can manage their SSO account profile. Logto has no
-     | standard profile page, so this is null unless SSO_PROFILE_URL is set.
+     | Where route('sso.profile') sends users to manage their SSO account. When
+     | null, it is Logto's Account Center ({LOGTO_BASE_URL}/account).
      |
      */
     'profile_url' => env('SSO_PROFILE_URL'),

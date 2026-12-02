@@ -3,7 +3,9 @@
 namespace Eighteen73\SSO\Http\Middleware;
 
 use Closure;
+use Eighteen73\SSO\Actions\SyncUserAttributes;
 use Eighteen73\SSO\Models\SSOAccount;
+use Eighteen73\SSO\Support\SsoSession;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,11 +13,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
- * Confirms with the provider, using the stored refresh token, that a signed-in SSO user
- * still has access once every sso.revalidate_after minutes. The check is per SSO account,
- * so every session and remembered login of that user shares the result.
+ * Signs out sessions ended by back-channel logout, and confirms with the provider, using
+ * the stored refresh token, that a signed-in SSO user still has access once every
+ * sso.revalidate_after minutes. The access check is per SSO account, so every session
+ * of that user shares the result.
  */
 class RevalidateSsoSession
 {
@@ -26,10 +30,20 @@ class RevalidateSsoSession
 
     public function handle(Request $request, Closure $next): Response
     {
-        $minutes = (int) config('sso.revalidate_after');
         $user = $request->user();
 
-        if ($minutes <= 0 || ! $user) {
+        if (! $user) {
+            return $next($request);
+        }
+
+        // The provider reported, via back-channel logout, that this session's user signed out
+        if ($request->hasSession() && SsoSession::wasEndedByBackChannel($request->session())) {
+            return $this->signOut($request, __('sso::messages.signed_out'));
+        }
+
+        $minutes = (int) config('sso.revalidate_after');
+
+        if ($minutes <= 0) {
             return $next($request);
         }
 
@@ -47,7 +61,7 @@ class RevalidateSsoSession
         }
 
         if (blank($account->refresh_token)) {
-            return $this->signOut($request, 'Please sign in again to continue.');
+            return $this->signOut($request, __('sso::messages.sign_in_again'));
         }
 
         $lock = Cache::lock("sso-revalidate:{$account->getKey()}", 30);
@@ -65,7 +79,7 @@ class RevalidateSsoSession
         }
 
         if (! $stillHasAccess) {
-            return $this->signOut($request, 'Your account no longer has access to this application.');
+            return $this->signOut($request, __('sso::messages.access_removed'));
         }
 
         return $next($request);
@@ -119,6 +133,8 @@ class RevalidateSsoSession
                 'validated_at' => now(),
             ]);
 
+            $this->refreshClaims($baseUrl, $account);
+
             return true;
         }
 
@@ -133,6 +149,35 @@ class RevalidateSsoSession
         Cache::put($retryKey, true, static::RETRY_AFTER);
 
         return true;
+    }
+
+    /**
+     * Re-reads the user's claims with the new access token, so profile changes made at the
+     * provider (name, nickname, avatar, roles) reach the app without a new sign-in.
+     * Failures are reported but never affect access.
+     */
+    protected function refreshClaims(string $baseUrl, SSOAccount $account): void
+    {
+        try {
+            $claims = Http::acceptJson()
+                ->timeout(5)
+                ->withToken($account->token)
+                ->get(rtrim($baseUrl, '/').'/oidc/me')
+                ->throw()
+                ->json();
+
+            if (! is_array($claims) || ($claims['sub'] ?? null) !== $account->provider_id) {
+                throw new RuntimeException('The userinfo response does not match the SSO account.');
+            }
+
+            $account->update(['claims' => $claims]);
+
+            if ($user = $account->user) {
+                app(SyncUserAttributes::class)->sync($user, $claims);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     protected function signOut(Request $request, string $message): Response

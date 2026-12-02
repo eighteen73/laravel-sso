@@ -95,11 +95,16 @@ it('uses the configured profile_url', function () {
     expect($user->getSsoProfileUrl())->toBe('https://custom-profile.example.com');
 });
 
-it('returns null for sso profile url when profile_url is not configured', function () {
-    config(['sso.profile_url' => null, 'sso.config.base_url' => 'https://auth.example.com']);
+it('defaults the sso profile url to the provider account page', function () {
+    config(['sso.profile_url' => null, 'services.logto.base_url' => 'https://auth.example.com/']);
 
-    $user = new TestUser;
+    expect((new TestUser)->getSsoProfileUrl())->toBe('https://auth.example.com/account');
+});
 
-    expect($user->getSsoProfileUrl())->toBeNull()
-        ->and($user->getSsoProfileUrl('unknown-provider'))->toBeNull();
+it('redirects to the sso profile url', function () {
+    config(['sso.profile_url' => null, 'services.logto.base_url' => 'https://auth.example.com']);
+
+    $this->actingAs(TestUser::create(['name' => 'Test User', 'email' => 'test@example.com', 'password' => 'secret']))
+        ->get(route('sso.profile'))
+        ->assertRedirect('https://auth.example.com/account');
 });

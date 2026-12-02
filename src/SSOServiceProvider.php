@@ -3,8 +3,11 @@
 namespace Eighteen73\SSO;
 
 use Eighteen73\SSO\Actions\ResolveUserContract;
+use Eighteen73\SSO\Console\CheckCommand;
 use Eighteen73\SSO\Filament\Login;
+use Eighteen73\SSO\Filament\LogoutResponse;
 use Eighteen73\SSO\Http\Middleware\RevalidateSsoSession;
+use Filament\Auth\Http\Responses\Contracts\LogoutResponse as LogoutResponseContract;
 use Filament\Auth\Pages\Login as FilamentLogin;
 use Filament\Facades\Filament;
 use Filament\PanelRegistry;
@@ -38,6 +41,7 @@ class SSOServiceProvider extends ServiceProvider
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'sso');
+        $this->loadTranslationsFrom(__DIR__.'/../lang', 'sso');
 
         if ($this->app->runningInConsole()) {
             $this->publishes([
@@ -47,6 +51,12 @@ class SSOServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../resources/views' => resource_path('views/vendor/sso'),
             ], 'sso-views');
+
+            $this->publishes([
+                __DIR__.'/../lang' => $this->app->langPath('vendor/sso'),
+            ], 'sso-lang');
+
+            $this->commands([CheckCommand::class]);
         }
 
         // Automatically inject the logto config if it's missing from the host app
@@ -62,8 +72,9 @@ class SSOServiceProvider extends ServiceProvider
     }
 
     /**
-     * Adds access revalidation and the SSO-aware login page to the configured panels.
-     * Panels with a custom login page keep it; it can extend Eighteen73\SSO\Filament\Login.
+     * Adds session checks (back-channel logout and access revalidation) and the SSO-aware
+     * login page to the configured panels. Panels with a custom login page keep it; it can
+     * extend Eighteen73\SSO\Filament\Login.
      */
     protected function configureFilamentPanels(PanelRegistry $registry): void
     {
@@ -72,16 +83,13 @@ class SSOServiceProvider extends ServiceProvider
         }
 
         $panelIds = config('sso.filament.panels', ['*']);
-        $revalidate = (bool) config('sso.revalidate_after');
 
         foreach ($registry->all() as $panel) {
             if ($panelIds !== ['*'] && ! in_array($panel->getId(), $panelIds, true)) {
                 continue;
             }
 
-            if ($revalidate) {
-                $panel->authMiddleware([RevalidateSsoSession::class]);
-            }
+            $panel->authMiddleware([RevalidateSsoSession::class]);
 
             if ($panel->hasLogin() && $panel->getLoginRouteAction() === FilamentLogin::class) {
                 $panel->login(Login::class);
@@ -90,9 +98,7 @@ class SSOServiceProvider extends ServiceProvider
         }
 
         // Re-applied on Livewire requests from pages that used it, so actions are checked too
-        if ($revalidate) {
-            Livewire::addPersistentMiddleware([RevalidateSsoSession::class]);
-        }
+        Livewire::addPersistentMiddleware([RevalidateSsoSession::class]);
     }
 
     protected function registerFilamentIntegration(): void
@@ -100,6 +106,9 @@ class SSOServiceProvider extends ServiceProvider
         if (! class_exists(Filament::class) || ! config('sso.filament.enabled', true)) {
             return;
         }
+
+        // Filament's sign-out stays app-only, but the login page must not bounce straight back to the provider
+        $this->app->bind(LogoutResponseContract::class, LogoutResponse::class);
 
         $panels = config('sso.filament.panels', ['*']);
 

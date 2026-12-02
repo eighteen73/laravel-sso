@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $expires_at
  * @property array<string, mixed>|null $claims
  * @property Carbon|null $validated_at
+ * @property-read Model|null $user
  */
 class SSOAccount extends Model
 {

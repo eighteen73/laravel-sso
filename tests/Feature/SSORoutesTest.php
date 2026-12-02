@@ -2,7 +2,10 @@
 
 use Eighteen73\SSO\Actions\ResolveUserContract;
 use Eighteen73\SSO\Events\SSOLoginFailed;
+use Eighteen73\SSO\Exceptions\InvalidTokenException;
 use Eighteen73\SSO\Exceptions\ProviderErrorException;
+use Eighteen73\SSO\Support\SsoSession;
+use Eighteen73\SSO\Tests\FakeLogto;
 use Eighteen73\SSO\Tests\TestUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Event;
@@ -12,7 +15,7 @@ use Illuminate\Support\ViewErrorBag;
 use Laravel\Socialite\Contracts\User;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
-use Laravel\Socialite\Two\User as ProviderUser;
+use SocialiteProviders\Manager\OAuth2\User as LogtoUser;
 
 it('redirects to the logto authorisation endpoint on login', function () {
     config()->set('services.logto.base_url', 'https://auth.example.com');
@@ -144,21 +147,15 @@ it('shows the sso error above the login button', function () {
         ->toContain('Your email address must be verified before you can sign in.');
 });
 
-it('remembers users when configured', function () {
-    config()->set('sso.remember', true);
-
-    $user = TestUser::create([
-        'name' => 'Remembered User',
-        'email' => 'remembered@example.com',
-        'password' => 'secret',
-    ]);
-
-    $ssoUser = new ProviderUser;
-    $ssoUser->map([
-        'id' => 'remembered-user-id',
-        'email' => 'remembered@example.com',
-        'name' => 'Remembered User',
-    ]);
+/**
+ * Fakes a successful provider callback for a user, returning the given ID token.
+ */
+function fakeCallback(TestUser $user, string $idToken, string $subject = 'logto-user-id'): void
+{
+    // The Logto provider returns SocialiteProviders' user, which carries the token response
+    $ssoUser = new LogtoUser;
+    $ssoUser->map(['id' => $subject, 'email' => $user->email, 'name' => $user->name]);
+    $ssoUser->setAccessTokenResponseBody(['id_token' => $idToken]);
 
     $provider = Mockery::mock();
     $provider->shouldReceive('user')->once()->andReturn($ssoUser);
@@ -174,13 +171,41 @@ it('remembers users when configured', function () {
             return $this->user;
         }
     });
+}
+
+it('signs in with a verified id token and records the provider session without remember-me', function () {
+    FakeLogto::fakeJwks();
+    $user = TestUser::create(['name' => 'SSO User', 'email' => 'sso@example.com', 'password' => 'secret']);
+    fakeCallback($user, FakeLogto::token(['sub' => 'logto-user-id', 'sid' => 'logto-session-1']));
 
     $response = $this->get('/sso/callback');
 
-    $response->assertRedirect('/');
-    $response->assertCookie(auth()->guard()->getRecallerName());
+    $response->assertRedirect('/')
+        ->assertCookie(SsoSession::RETURNING_COOKIE)
+        ->assertCookieMissing(auth()->guard()->getRecallerName())
+        ->assertSessionHas(SsoSession::SID, 'logto-session-1')
+        ->assertSessionHas(SsoSession::SUB, 'logto-user-id');
     $this->assertAuthenticatedAs($user);
 });
+
+it('refuses a callback whose id token cannot be verified', function (array $claims) {
+    Exceptions::fake();
+    FakeLogto::fakeJwks();
+    $user = TestUser::create(['name' => 'SSO User', 'email' => 'sso@example.com', 'password' => 'secret']);
+    fakeCallback($user, FakeLogto::token(['sub' => 'logto-user-id', ...$claims]));
+
+    $this->get('/sso/callback')
+        ->assertRedirect('/login')
+        ->assertSessionHasErrors(['sso' => 'Your sign-in could not be verified. Please try again.']);
+
+    $this->assertGuest();
+    Exceptions::assertReported(InvalidTokenException::class);
+})->with([
+    'another application' => [['aud' => 'another-client']],
+    'another issuer' => [['iss' => 'https://evil.example/oidc']],
+    'expired' => [['exp' => time() - 3600]],
+    'another user' => [['sub' => 'someone-else']],
+]);
 
 it('logs out the user and redirects to the provider logout url if id token is present', function () {
     config()->set('services.logto.base_url', 'https://auth.example.com');

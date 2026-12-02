@@ -3,6 +3,7 @@
 namespace Eighteen73\SSO\Concerns;
 
 use Eighteen73\SSO\Models\SSOAccount;
+use Eighteen73\SSO\Support\SsoSession;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 trait HasSsoAccounts
@@ -33,9 +34,12 @@ trait HasSsoAccounts
         return true;
     }
 
+    /**
+     * sso.profile_url, or the provider's account page ({base_url}/account) when it is not set.
+     */
     public function getSsoProfileUrl(?string $provider = null): ?string
     {
-        return config('sso.profile_url');
+        return config('sso.profile_url') ?? SsoSession::defaultProfileUrl();
     }
 
     public function getSsoClaims(?string $provider = null): array

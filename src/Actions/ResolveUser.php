@@ -33,7 +33,7 @@ class ResolveUser implements ResolveUserContract
         }
 
         if (config('sso.require_verified_email', true) && ! $this->hasVerifiedEmail($ssoUser)) {
-            throw new UnverifiedEmailException('Your email address must be verified before you can sign in.');
+            throw new UnverifiedEmailException(__('sso::messages.unverified_email'));
         }
 
         $userModel = config('auth.providers.users.model', User::class);
@@ -41,7 +41,7 @@ class ResolveUser implements ResolveUserContract
 
         if (! $user) {
             if (! config('sso.auto_create_users', true)) {
-                throw new UserNotFoundException('User not found and auto-creation is disabled.');
+                throw new UserNotFoundException(__('sso::messages.user_not_found'));
             }
 
             $user = $this->createUser($ssoUser, $userModel);
@@ -118,38 +118,15 @@ class ResolveUser implements ResolveUserContract
 
     protected function syncUserAttributes(Authenticatable $user, ProviderUser $ssoUser): void
     {
-        if (! config('sso.sync_attributes_on_login', true)) {
-            return;
-        }
+        $claims = is_array($ssoUser->user ?? null) ? $ssoUser->user : [];
 
-        $attributeMap = config('sso.attribute_map', []);
-        if (empty($attributeMap)) {
-            return;
-        }
+        // Socialite's mapped values fill any standard claims missing from the raw response
+        $claims += array_filter([
+            'name' => $ssoUser->getName(),
+            'picture' => $ssoUser->getAvatar(),
+            'email' => $ssoUser->getEmail(),
+        ], fn ($value) => $value !== null);
 
-        $rawClaims = is_array($ssoUser->user) ? $ssoUser->user : [];
-        $updates = [];
-        $table = $user->getTable();
-
-        foreach ($attributeMap as $column => $claimKey) {
-            if (! Schema::hasColumn($table, $column) || ! $user->isFillable($column)) {
-                continue;
-            }
-
-            $value = match ($claimKey) {
-                'avatar' => $ssoUser->getAvatar() ?? ($rawClaims['picture'] ?? null),
-                'email' => $ssoUser->getEmail(),
-                'name' => $ssoUser->getName() ?? $ssoUser->getNickname(),
-                default => $rawClaims[$claimKey] ?? null,
-            };
-
-            if ($value !== null && $user->{$column} !== $value) {
-                $updates[$column] = $value;
-            }
-        }
-
-        if (! empty($updates)) {
-            $user->fill($updates)->save();
-        }
+        app(SyncUserAttributes::class)->sync($user, $claims);
     }
 }
