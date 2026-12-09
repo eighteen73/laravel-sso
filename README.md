@@ -18,6 +18,7 @@ A reusable Laravel package for integrating Single Sign-On (SSO) using Laravel So
 - `php artisan sso:check` to verify the setup against Logto.
 - Translatable user-facing messages.
 - Support for multiple SSO connections per user.
+- A [Laravel Boost](#laravel-boost) skill and guideline for coding agents.
 
 ## Installation
 
@@ -238,6 +239,16 @@ This release replaces Zitadel with Logto and is not backwards compatible. The la
 - Users linked to the current provider can no longer sign in with a password on Filament panels that use the default login page.
 - Logto access rules are enforced through the application's Rules tab in Logto; denied users see a message on the login page.
 - The default `attribute_map` and auto-created users no longer use given or family name (`first_name`, `last_name`). They use `name` and `nickname` instead. Add the old mappings to your published config if you still need them.
+
+## Laravel Boost
+
+The package ships a [Laravel Boost](https://laravel.com/docs/boost) skill, `eighteen73-sso-setup`, that guides a coding agent through installing, configuring and troubleshooting the package, and a short guideline with the rules agents should follow in an app that uses it. Boost picks both up for apps that require this package when you run:
+
+```bash
+php artisan boost:install
+```
+
+Run `php artisan boost:update` after updating the package to refresh them.
 
 ## Testing
 

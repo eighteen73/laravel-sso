@@ -11,7 +11,8 @@ Thank you for considering contributing to the eighteen73 SSO package.
 3. Ensure the test suite passes.
 4. Make sure your code follows the Laravel coding standards (run `vendor/bin/pint`).
 5. Run static analysis (run `vendor/bin/phpstan analyze`).
-6. Issue that pull request.
+6. If the change affects setup, configuration or behaviour, update the README and the Laravel Boost skill and guideline in `resources/boost/` to match.
+7. Issue that pull request.
 
 ## Testing
 
