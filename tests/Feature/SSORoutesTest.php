@@ -10,6 +10,7 @@ use Eighteen73\SSO\Tests\TestUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Laravel\Socialite\Contracts\User;
@@ -129,6 +130,21 @@ it('tells the user they lack access when the provider denies access', function (
 
     $response->assertRedirect('/login');
     $response->assertSessionHasErrors(['sso' => 'Your account does not have access to this application. If you think it should, contact an administrator.']);
+});
+
+it('sends sign-in errors to the app login route, or to sso.login_url when set', function () {
+    Route::get('/sign-in', fn () => 'login')->name('login');
+    Route::getRoutes()->refreshNameLookups();
+
+    $this->get('/sso/callback?error=access_denied')
+        ->assertRedirect('/sign-in')
+        ->assertSessionHasErrors('sso');
+
+    config()->set('sso.login_url', '/admin/login');
+
+    $this->get('/sso/callback?error=access_denied')
+        ->assertRedirect('/admin/login')
+        ->assertSessionHasErrors('sso');
 });
 
 it('omits a non-standard provider error code from the message', function () {

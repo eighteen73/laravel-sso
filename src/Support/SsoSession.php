@@ -2,9 +2,12 @@
 
 namespace Eighteen73\SSO\Support;
 
+use Filament\Facades\Filament;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Route;
+use Throwable;
 
 /**
  * Session state for SSO sign-ins: the provider's session ID (sid) and ID token, the
@@ -74,6 +77,37 @@ class SsoSession
         $baseUrl = config('services.'.config('sso.provider', 'logto').'.base_url');
 
         return $baseUrl ? rtrim($baseUrl, '/').'/account' : null;
+    }
+
+    /**
+     * Where SSO errors and forced sign-outs are sent: sso.login_url if set, otherwise the
+     * app's 'login' route, otherwise the current or default Filament panel's login page,
+     * otherwise /login.
+     */
+    public static function loginUrl(): string
+    {
+        if (filled($url = config('sso.login_url'))) {
+            return $url;
+        }
+
+        if (Route::has('login')) {
+            return route('login');
+        }
+
+        if (class_exists(Filament::class) && config('sso.filament.enabled', true)) {
+            try {
+                $url = Filament::getCurrentOrDefaultPanel()?->getLoginUrl();
+            } catch (Throwable) {
+                // No default panel is registered
+                $url = null;
+            }
+
+            if (filled($url)) {
+                return $url;
+            }
+        }
+
+        return '/login';
     }
 
     /**

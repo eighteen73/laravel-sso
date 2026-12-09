@@ -52,7 +52,7 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, null, $e));
 
-            return redirect('/login')->withErrors(['sso' => __('sso::messages.not_configured')]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => __('sso::messages.not_configured')]);
         }
     }
 
@@ -70,7 +70,7 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, null, $e));
 
-            return redirect('/login')->withErrors(['sso' => __('sso::messages.callback_failed')]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => __('sso::messages.callback_failed')]);
         }
 
         // The ID token carries the provider's session ID (sid), used for global and back-channel logout
@@ -90,7 +90,7 @@ class SSOController extends Controller
             report($e);
             event(new SSOLoginFailed($provider, $ssoUser, $e));
 
-            return redirect('/login')->withErrors(['sso' => __('sso::messages.invalid_token')]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => __('sso::messages.invalid_token')]);
         }
 
         /** @var ResolveUserContract $resolver */
@@ -101,12 +101,12 @@ class SSOController extends Controller
         } catch (SSOException $e) {
             event(new SSOLoginFailed($provider, $ssoUser, $e));
 
-            return redirect('/login')->withErrors(['sso' => $e->getMessage()]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => $e->getMessage()]);
         } catch (\Exception $e) {
             report($e);
             event(new SSOLoginFailed($provider, $ssoUser, $e));
 
-            return redirect('/login')->withErrors(['sso' => __('sso::messages.unexpected_error')]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => __('sso::messages.unexpected_error')]);
         }
 
         // No remember-me: the provider's own session keeps users signed in, so every
@@ -132,14 +132,14 @@ class SSOController extends Controller
         event(new SSOLoginFailed($provider, null, $e));
 
         if ($error === 'access_denied') {
-            return redirect('/login')->withErrors(['sso' => __('sso::messages.access_denied')]);
+            return redirect(SsoSession::loginUrl())->withErrors(['sso' => __('sso::messages.access_denied')]);
         }
 
         $message = preg_match('/^[a-z_]+$/', $error) === 1
             ? __('sso::messages.provider_error_code', ['code' => $error])
             : __('sso::messages.provider_error');
 
-        return redirect('/login')->withErrors(['sso' => $message]);
+        return redirect(SsoSession::loginUrl())->withErrors(['sso' => $message]);
     }
 
     /**

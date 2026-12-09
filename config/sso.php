@@ -71,6 +71,18 @@ return [
 
     /*
      |--------------------------------------------------------------------------
+     | Login URL
+     |--------------------------------------------------------------------------
+     |
+     | Where SSO errors and forced sign-outs send the user, with the error
+     | message flashed. When null, it is the app's 'login' route if defined,
+     | otherwise the Filament panel's login page, otherwise /login.
+     |
+     */
+    'login_url' => env('SSO_LOGIN_URL'),
+
+    /*
+     |--------------------------------------------------------------------------
      | Profile URL
      |--------------------------------------------------------------------------
      |

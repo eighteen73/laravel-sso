@@ -68,6 +68,7 @@ The configuration file is located at `config/sso.php`. You can customise the fol
 - `scopes`: Extra scopes to request on top of `openid`, `profile` and `email`. Logto only returns some claims when their scope is requested, for example `['custom_data', 'roles']`.
 - `revalidate_after`: How often, in minutes, to confirm that a signed-in SSO user still has access. See [Access Revalidation](#access-revalidation). Defaults to `10`; set `SSO_REVALIDATE_AFTER=null` to disable it.
 - `redirect_path`: The path to redirect to after a successful login.
+- `login_url`: Where sign-in errors and forced sign-outs send the user, with the error flashed to the session under `sso`. When not set (`SSO_LOGIN_URL`), it is the app's `login` route if one is defined, otherwise the current or default Filament panel's login page, otherwise `/login`.
 - `user_resolver`: The action class used to map SSO data to a local user.
 - `filament`: Settings for Filament integration, including which panels to display the SSO button on.
 
@@ -82,7 +83,9 @@ On the panels in `sso.filament.panels`, the package needs no further setup. It:
 - keeps Filament's sign-out app-only (see [Sessions and Sign-out](#sessions-and-sign-out)), but marks the session so the login page then shows the form rather than sending the user straight back to Logto;
 - adds the `RevalidateSsoSession` middleware to the authenticated routes, and registers it as Livewire persistent middleware so actions on an open page are checked too.
 
-Panels with a custom login page keep it; extend `Eighteen73\SSO\Filament\Login` to get the same behaviour. Outside Filament, add `RevalidateSsoSession` to your authenticated routes yourself.
+Panels with a custom login page keep it; extend `Eighteen73\SSO\Filament\Login` to get the same behaviour. Outside Filament, add `RevalidateSsoSession` to your authenticated routes yourself, and show `$errors->first('sso')` on your login page.
+
+Sign-in errors and forced sign-outs go to the panel's login page unless the app defines a `login` route or sets `login_url` (see [Configuration](#configuration)). With several panels, errors from the SSO routes go to the default panel's login page.
 
 ## Sessions and Sign-out
 

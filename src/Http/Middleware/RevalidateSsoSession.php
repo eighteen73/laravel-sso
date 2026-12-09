@@ -186,6 +186,6 @@ class RevalidateSsoSession
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect('/login')->withErrors(['sso' => $message]);
+        return redirect(SsoSession::loginUrl())->withErrors(['sso' => $message]);
     }
 }
